@@ -1,6 +1,25 @@
 # Blender 5.0 Headless Docker Image with NVIDIA GPU Support
 
-A Docker image for headless Blender 5.0 rendering with full NVIDIA GPU support (CUDA). Perfect for render farms, CI/CD pipelines, and automated rendering workflows.
+A Docker image for headless Blender 5.0 rendering with full NVIDIA GPU support (CUDA). Perfect for render farms, CI/CD pipelines, automated rendering workflows, and **synthetic data generation for machine learning**.
+
+## Use Cases
+
+### Synthetic Data Generation for ML/AI
+- **YOLO Object Detection**: Generate thousands of annotated training images with perfect bounding boxes, segmentation masks, and labels
+- **Instance Segmentation**: Create pixel-perfect masks for each object in procedurally generated scenes
+- **Pose Estimation**: Render humans/objects with known 3D joint positions for ground truth annotations
+- **Depth Estimation**: Export depth maps alongside RGB renders for depth prediction models
+
+### Industrial & Manufacturing
+- **Assembly Line Simulation**: Generate synthetic images of parts, assemblies, and defects for quality control AI
+- **Robotic Vision Training**: Create diverse viewpoints of objects for pick-and-place robot training
+- **Defect Detection**: Render parts with synthetic defects (scratches, dents, missing components) for anomaly detection
+- **Digital Twin Visualization**: Render factory layouts and equipment configurations
+
+### Domain Randomization
+- Randomize lighting, backgrounds, textures, and camera angles to improve model generalization
+- Generate rare edge cases that are difficult to capture in real-world data
+- Create perfectly balanced datasets with controlled class distributions
 
 ## Features
 
@@ -116,6 +135,72 @@ Verify GPU access:
 ```bash
 podman run --rm --device nvidia.com/gpu=all --security-opt=label=disable \
   blender-headless:5.0-cuda12.4 nvidia-smi
+```
+
+## Synthetic Data Generation Example
+
+Here's a simple example of generating YOLO training data with bounding box annotations:
+
+```python
+import bpy
+import json
+import random
+import mathutils
+
+def get_2d_bbox(obj, scene, camera):
+    """Get 2D bounding box of object in normalized coordinates (YOLO format)"""
+    # Get object's bounding box corners in world space
+    bbox_corners = [obj.matrix_world @ mathutils.Vector(corner) for corner in obj.bound_box]
+
+    # Project to 2D
+    render = scene.render
+    coords_2d = []
+    for corner in bbox_corners:
+        co_2d = bpy_extras.object_utils.world_to_camera_view(scene, camera, corner)
+        coords_2d.append((co_2d.x, 1 - co_2d.y))  # Flip Y for image coordinates
+
+    # Get bounding box
+    xs = [c[0] for c in coords_2d]
+    ys = [c[1] for c in coords_2d]
+
+    x_center = (min(xs) + max(xs)) / 2
+    y_center = (min(ys) + max(ys)) / 2
+    width = max(xs) - min(xs)
+    height = max(ys) - min(ys)
+
+    return x_center, y_center, width, height
+
+def generate_training_sample(output_dir, sample_id, class_id=0):
+    """Generate one training image with YOLO annotations"""
+    scene = bpy.context.scene
+    camera = scene.camera
+
+    # Randomize object position/rotation
+    obj = bpy.data.objects['Cube']
+    obj.location = (random.uniform(-2, 2), random.uniform(-2, 2), random.uniform(0, 2))
+    obj.rotation_euler = (random.uniform(0, 3.14), random.uniform(0, 3.14), random.uniform(0, 3.14))
+
+    # Randomize lighting
+    light = bpy.data.objects['Light']
+    light.location = (random.uniform(-5, 5), random.uniform(-5, 5), random.uniform(3, 8))
+    light.data.energy = random.uniform(500, 1500)
+
+    # Render image
+    scene.render.filepath = f"{output_dir}/images/{sample_id:06d}.png"
+    bpy.ops.render.render(write_still=True)
+
+    # Generate YOLO annotation
+    bbox = get_2d_bbox(obj, scene, camera)
+    annotation = f"{class_id} {bbox[0]:.6f} {bbox[1]:.6f} {bbox[2]:.6f} {bbox[3]:.6f}"
+
+    with open(f"{output_dir}/labels/{sample_id:06d}.txt", 'w') as f:
+        f.write(annotation)
+
+# Generate 1000 training samples
+import bpy_extras.object_utils
+for i in range(1000):
+    generate_training_sample("/workspace/dataset", i)
+    print(f"Generated sample {i+1}/1000")
 ```
 
 ## License
